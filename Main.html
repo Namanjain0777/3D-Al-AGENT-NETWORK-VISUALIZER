@@ -1,0 +1,1054 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AGENTNET — Live Multi-Agent AI Visualizer</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500;700&family=Bebas+Neue&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+
+:root {
+  --bg:       #04060f;
+  --bg2:      #080c1a;
+  --bg3:      #0d1120;
+  --panel:    rgba(8,12,26,0.92);
+  --border:   rgba(255,255,255,0.06);
+  --border2:  rgba(255,255,255,0.12);
+  --border3:  rgba(255,255,255,0.22);
+  --text:     #dddaf0;
+  --dim:      #6b6880;
+  --faint:    #2a2838;
+  --acc:      #6c63ff;
+  --acc-glow: rgba(108,99,255,0.35);
+  --green:    #00e5a0;
+  --green-d:  #00a06e;
+  --amber:    #f0a020;
+  --red:      #ff4f4f;
+  --blue:     #3a9fff;
+  --mono:     'IBM Plex Mono', monospace;
+  --display:  'Bebas Neue', sans-serif;
+  --body:     'DM Sans', sans-serif;
+}
+
+html,body{height:100%;background:var(--bg);color:var(--text);font-family:var(--body);overflow:hidden}
+
+/* ── NOISE TEXTURE ── */
+body::after{
+  content:'';position:fixed;inset:0;
+  background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E");
+  pointer-events:none;z-index:9998;opacity:.6;
+}
+
+/* ── LAYOUT ── */
+.app{display:grid;grid-template-rows:56px 1fr;grid-template-columns:1fr 340px;height:100vh;gap:0}
+
+/* ── TOPBAR ── */
+.topbar{
+  grid-column:1/-1;
+  display:flex;align-items:center;gap:0;
+  border-bottom:1px solid var(--border2);
+  background:var(--bg2);
+  padding:0 20px;
+  position:relative;
+  z-index:100;
+}
+.topbar-logo{
+  font-family:var(--display);
+  font-size:26px;
+  letter-spacing:0.08em;
+  color:#fff;
+  margin-right:24px;
+  display:flex;align-items:center;gap:8px;
+}
+.topbar-logo-dot{
+  width:10px;height:10px;border-radius:50%;
+  background:var(--acc);
+  box-shadow:0 0 12px var(--acc);
+  animation:pulse-dot 2s ease-in-out infinite;
+}
+@keyframes pulse-dot{0%,100%{box-shadow:0 0 8px var(--acc)}50%{box-shadow:0 0 20px var(--acc),0 0 40px var(--acc-glow)}}
+
+.topbar-divider{width:1px;height:28px;background:var(--border2);margin:0 16px}
+.topbar-tag{
+  font-family:var(--mono);font-size:10px;color:var(--dim);
+  letter-spacing:0.15em;text-transform:uppercase;
+}
+
+.stat-pills{display:flex;gap:6px;margin-left:auto}
+.stat-pill{
+  display:flex;align-items:center;gap:6px;
+  padding:4px 12px;
+  border:1px solid var(--border2);
+  border-radius:4px;
+  font-family:var(--mono);font-size:11px;
+  background:var(--bg3);
+}
+.stat-pill-val{color:#fff;font-weight:700}
+.stat-pill-label{color:var(--dim)}
+.spv-green .stat-pill-val{color:var(--green)}
+.spv-acc   .stat-pill-val{color:var(--acc)}
+.spv-amber .stat-pill-val{color:var(--amber)}
+
+.live-badge{
+  display:flex;align-items:center;gap:6px;
+  margin-left:12px;
+  font-family:var(--mono);font-size:10px;
+  color:var(--green);letter-spacing:0.12em;
+}
+.live-dot{width:6px;height:6px;border-radius:50%;background:var(--green);box-shadow:0 0 8px var(--green);animation:blink 1.2s ease-in-out infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.25}}
+
+/* ── 3D CANVAS AREA ── */
+.canvas-area{position:relative;background:var(--bg);overflow:hidden}
+#canvas3d{display:block;width:100%;height:100%}
+
+/* Floating corner labels */
+.corner-tl,.corner-br{
+  position:absolute;
+  font-family:var(--mono);font-size:10px;
+  color:var(--dim);line-height:2;
+  pointer-events:none;
+}
+.corner-tl{top:14px;left:16px}
+.corner-br{bottom:14px;right:16px;text-align:right}
+.corner-val{color:var(--text)}
+
+/* scan line */
+.canvas-area::before{
+  content:'';position:absolute;inset:0;
+  background:repeating-linear-gradient(0deg,transparent,transparent 3px,rgba(0,0,0,0.04) 3px,rgba(0,0,0,0.04) 4px);
+  pointer-events:none;z-index:2;
+}
+
+/* orbit hint */
+.orbit-hint{
+  position:absolute;bottom:14px;left:50%;transform:translateX(-50%);
+  font-family:var(--mono);font-size:10px;color:var(--faint);
+  letter-spacing:0.08em;white-space:nowrap;pointer-events:none;
+  animation:fade-hint 4s ease forwards 3s;
+}
+@keyframes fade-hint{to{opacity:0}}
+
+/* selected node halo overlay */
+#node-tooltip{
+  position:absolute;top:14px;right:14px;
+  background:var(--panel);
+  border:1px solid var(--border2);
+  border-radius:10px;
+  padding:14px 16px;
+  font-family:var(--mono);font-size:11px;
+  min-width:190px;
+  backdrop-filter:blur(12px);
+  opacity:0;transition:opacity .2s;
+  pointer-events:none;z-index:10;
+}
+#node-tooltip.show{opacity:1}
+.nt-name{font-size:14px;font-weight:700;color:#fff;font-family:var(--body);margin-bottom:8px}
+.nt-badge{
+  display:inline-block;font-size:9px;font-weight:700;
+  padding:2px 8px;border-radius:3px;letter-spacing:0.12em;
+  margin-bottom:10px;
+}
+.nt-row{display:flex;justify-content:space-between;gap:12px;margin-top:5px}
+.nt-key{color:var(--dim)}
+.nt-val{color:var(--text);font-weight:700}
+.nt-bar{width:100%;height:3px;background:var(--faint);border-radius:2px;margin-top:10px;overflow:hidden}
+.nt-bar-fill{height:100%;border-radius:2px;transition:width .4s}
+
+/* ── SIDE PANEL ── */
+.sidepanel{
+  display:flex;flex-direction:column;
+  border-left:1px solid var(--border2);
+  background:var(--bg2);
+  overflow:hidden;
+}
+
+/* Task input */
+.task-section{
+  padding:16px;
+  border-bottom:1px solid var(--border);
+}
+.task-label{
+  font-family:var(--mono);font-size:10px;
+  color:var(--dim);letter-spacing:0.15em;
+  text-transform:uppercase;margin-bottom:8px;
+}
+.task-input-wrap{display:flex;gap:8px;align-items:flex-end}
+textarea#task-input{
+  flex:1;
+  background:var(--bg3);
+  border:1px solid var(--border2);
+  border-radius:8px;
+  color:var(--text);
+  font-family:var(--body);
+  font-size:13px;
+  padding:10px 12px;
+  resize:none;
+  height:72px;
+  outline:none;
+  transition:border-color .2s;
+  line-height:1.5;
+}
+textarea#task-input:focus{border-color:var(--acc)}
+textarea#task-input::placeholder{color:var(--dim)}
+
+button#run-btn{
+  padding:0 16px;
+  height:72px;
+  background:var(--acc);
+  border:none;border-radius:8px;
+  color:#fff;
+  font-family:var(--display);
+  font-size:20px;
+  letter-spacing:0.06em;
+  cursor:pointer;
+  transition:background .15s, box-shadow .15s, transform .1s;
+  white-space:nowrap;
+  line-height:1;
+  box-shadow:0 0 20px var(--acc-glow);
+}
+button#run-btn:hover{background:#7d75ff;box-shadow:0 0 30px var(--acc-glow)}
+button#run-btn:active{transform:scale(.97)}
+button#run-btn:disabled{background:var(--faint);box-shadow:none;cursor:not-allowed;color:var(--dim)}
+
+/* example tasks */
+.examples{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}
+.ex-chip{
+  font-family:var(--mono);font-size:10px;
+  padding:3px 8px;border-radius:4px;
+  border:1px solid var(--border2);
+  color:var(--dim);cursor:pointer;
+  transition:color .15s,border-color .15s;
+}
+.ex-chip:hover{color:var(--acc);border-color:var(--acc)}
+
+/* Agent pipeline */
+.pipeline-section{
+  padding:12px 16px 8px;
+  border-bottom:1px solid var(--border);
+}
+.section-label{
+  font-family:var(--mono);font-size:10px;
+  color:var(--dim);letter-spacing:0.15em;
+  text-transform:uppercase;margin-bottom:8px;
+}
+.pipeline{display:flex;flex-direction:column;gap:6px}
+.pipe-agent{
+  display:flex;align-items:center;gap-:0;
+  border:1px solid var(--border);
+  border-radius:8px;
+  overflow:hidden;
+  background:var(--bg3);
+  transition:border-color .2s;
+}
+.pipe-agent.active{border-color:var(--acc)}
+.pipe-agent.done{border-color:var(--green-d)}
+.pipe-accent{width:3px;height:100%;min-height:38px;flex-shrink:0}
+.pipe-info{flex:1;padding:8px 10px}
+.pipe-name{font-size:12px;font-weight:600;color:var(--text)}
+.pipe-status{font-family:var(--mono);font-size:10px;color:var(--dim);margin-top:1px}
+.pipe-agent.active .pipe-status{color:var(--acc)}
+.pipe-agent.done .pipe-status{color:var(--green)}
+.pipe-icon{
+  width:32px;height:32px;margin-right:10px;
+  display:flex;align-items:center;justify-content:center;
+  font-size:16px;flex-shrink:0;
+}
+
+/* Output stream */
+.output-section{
+  flex:1;
+  display:flex;flex-direction:column;
+  overflow:hidden;
+  padding:12px 16px;
+}
+.output-scroll{
+  flex:1;overflow-y:auto;
+  font-family:var(--mono);font-size:11.5px;
+  line-height:1.75;
+  color:var(--dim);
+  padding-right:4px;
+}
+.output-scroll::-webkit-scrollbar{width:3px}
+.output-scroll::-webkit-scrollbar-thumb{background:var(--border2);border-radius:2px}
+
+.agent-msg{margin-bottom:10px;animation:msg-in .25s ease}
+@keyframes msg-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
+.msg-header{
+  display:flex;align-items:center;gap:6px;
+  font-size:10px;color:var(--dim);
+  margin-bottom:3px;letter-spacing:0.06em;
+}
+.msg-header-name{color:var(--text);font-weight:700}
+.msg-body{
+  color:var(--text);
+  background:var(--bg3);
+  border-left:2px solid var(--border2);
+  padding:8px 12px;
+  border-radius:0 6px 6px 0;
+  font-size:12px;
+  line-height:1.7;
+  white-space:pre-wrap;
+}
+.msg-body.thinking{color:var(--dim);font-style:italic}
+.msg-body.orchestrator{border-color:var(--red)}
+.msg-body.worker{border-color:var(--green)}
+.msg-body.memory{border-color:var(--amber)}
+.msg-body.gateway{border-color:var(--blue)}
+.msg-body.final{
+  border-color:var(--acc);
+  color:#fff;
+  background:rgba(108,99,255,0.07);
+  font-family:var(--body);
+  font-size:13px;
+}
+
+/* cursor blink */
+.cursor{
+  display:inline-block;width:7px;height:13px;
+  background:var(--acc);vertical-align:middle;
+  animation:cur-blink .7s step-end infinite;margin-left:2px;
+}
+@keyframes cur-blink{0%,100%{opacity:1}50%{opacity:0}}
+
+/* Filter bar */
+.filter-bar{
+  display:flex;gap:4px;flex-wrap:wrap;
+  padding:10px 16px;
+  border-top:1px solid var(--border);
+}
+.filt-btn{
+  font-family:var(--mono);font-size:10px;
+  padding:3px 10px;border-radius:4px;
+  border:1px solid var(--border2);
+  background:transparent;color:var(--dim);
+  cursor:pointer;letter-spacing:0.08em;
+  transition:all .15s;display:flex;align-items:center;gap:5px;
+}
+.filt-btn:hover{border-color:var(--acc);color:var(--acc)}
+.filt-btn.active{background:rgba(108,99,255,0.12);border-color:var(--acc);color:var(--acc)}
+.filt-dot{width:6px;height:6px;border-radius:50%;flex-shrink:0}
+
+/* ctrl strip */
+.ctrl-strip{
+  display:flex;gap:6px;
+  padding:10px 16px 14px;
+  border-top:1px solid var(--border);
+}
+.ctrl-btn{
+  flex:1;padding:7px 0;
+  background:transparent;
+  border:1px solid var(--border2);
+  border-radius:6px;
+  color:var(--dim);
+  font-family:var(--mono);font-size:10px;
+  cursor:pointer;letter-spacing:0.08em;
+  transition:all .15s;
+}
+.ctrl-btn:hover{border-color:var(--border3);color:var(--text)}
+.ctrl-btn.primary{border-color:var(--acc);color:var(--acc);background:rgba(108,99,255,0.07)}
+
+/* scrollbar global */
+::-webkit-scrollbar{width:4px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--border2);border-radius:2px}
+
+/* loading state */
+.spinner{
+  display:inline-block;width:12px;height:12px;
+  border:2px solid var(--faint);
+  border-top-color:var(--acc);
+  border-radius:50%;
+  animation:spin .6s linear infinite;
+  vertical-align:middle;
+}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* empty state */
+.empty-state{
+  flex:1;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;
+  color:var(--faint);
+  font-family:var(--mono);font-size:11px;
+  text-align:center;line-height:2;
+  gap:8px;
+}
+.empty-icon{font-size:28px;opacity:.4}
+</style>
+</head>
+<body>
+
+<div class="app">
+
+  <!-- TOP BAR -->
+  <header class="topbar">
+    <div class="topbar-logo">
+      <div class="topbar-logo-dot"></div>
+      AGENTNET
+    </div>
+    <div class="topbar-divider"></div>
+    <div class="topbar-tag">Live Multi-Agent AI Visualizer · Three.js + Claude API</div>
+
+    <div class="stat-pills">
+      <div class="stat-pill spv-acc">
+        <span class="stat-pill-val" id="s-agents">14</span>
+        <span class="stat-pill-label">agents</span>
+      </div>
+      <div class="stat-pill">
+        <span class="stat-pill-val" id="s-edges">30</span>
+        <span class="stat-pill-label">edges</span>
+      </div>
+      <div class="stat-pill spv-green">
+        <span class="stat-pill-val" id="s-pps">0</span>
+        <span class="stat-pill-label">pkt/s</span>
+      </div>
+      <div class="stat-pill spv-amber">
+        <span class="stat-pill-val" id="s-active">0</span>
+        <span class="stat-pill-label">active</span>
+      </div>
+    </div>
+    <div class="live-badge"><div class="live-dot"></div>LIVE</div>
+  </header>
+
+  <!-- 3D CANVAS -->
+  <div class="canvas-area">
+    <canvas id="canvas3d"></canvas>
+
+    <div class="corner-tl">
+      AGENTNET/v3.0<br>
+      T+ <span class="corner-val" id="uptime">00:00</span><br>
+      FPS <span class="corner-val" id="fps-counter">—</span><br>
+      PKT <span class="corner-val" id="pkt-total">0</span>
+    </div>
+
+    <div class="corner-br">
+      WebGL · Three.js r128<br>
+      Claude Sonnet · Agentic Mode<br>
+      <span class="corner-val" id="model-status">IDLE</span>
+    </div>
+
+    <div id="node-tooltip">
+      <div class="nt-name" id="nt-name">—</div>
+      <div class="nt-badge" id="nt-badge">—</div>
+      <div class="nt-row"><span class="nt-key">ROLE</span><span class="nt-val" id="nt-role">—</span></div>
+      <div class="nt-row"><span class="nt-key">STATUS</span><span class="nt-val" id="nt-status">IDLE</span></div>
+      <div class="nt-row"><span class="nt-key">CONNECTIONS</span><span class="nt-val" id="nt-conn">—</span></div>
+      <div class="nt-row"><span class="nt-key">LOAD</span><span class="nt-val" id="nt-load">—</span></div>
+      <div class="nt-bar"><div class="nt-bar-fill" id="nt-barfill"></div></div>
+    </div>
+
+    <div class="orbit-hint">DRAG TO ROTATE · SCROLL TO ZOOM · CLICK NODE TO INSPECT</div>
+  </div>
+
+  <!-- SIDE PANEL -->
+  <aside class="sidepanel">
+
+    <!-- Task Input -->
+    <div class="task-section">
+      <div class="task-label">// mission input</div>
+      <div class="task-input-wrap">
+        <textarea id="task-input" placeholder="Give the agent network a task…&#10;e.g. Plan a marketing campaign for an AI product"></textarea>
+        <button id="run-btn">RUN</button>
+      </div>
+      <div class="examples">
+        <span class="ex-chip" data-task="Summarize the key trends in generative AI for 2025">AI trends</span>
+        <span class="ex-chip" data-task="Design a user onboarding flow for a SaaS dashboard">UX design</span>
+        <span class="ex-chip" data-task="Write a LinkedIn post announcing a new AI product launch">Marketing</span>
+        <span class="ex-chip" data-task="Break down how a multi-agent RAG system works">Explain RAG</span>
+      </div>
+    </div>
+
+    <!-- Pipeline -->
+    <div class="pipeline-section">
+      <div class="section-label">// agent pipeline</div>
+      <div class="pipeline" id="pipeline">
+        <div class="pipe-agent" id="pa-orchestrator">
+          <div class="pipe-accent" style="background:#ff4f4f"></div>
+          <div class="pipe-icon">◈</div>
+          <div class="pipe-info">
+            <div class="pipe-name">Alpha Orchestrator</div>
+            <div class="pipe-status">idle</div>
+          </div>
+        </div>
+        <div class="pipe-agent" id="pa-memory">
+          <div class="pipe-accent" style="background:#f0a020"></div>
+          <div class="pipe-icon">▣</div>
+          <div class="pipe-info">
+            <div class="pipe-name">Vector Store</div>
+            <div class="pipe-status">idle</div>
+          </div>
+        </div>
+        <div class="pipe-agent" id="pa-worker">
+          <div class="pipe-accent" style="background:#00e5a0"></div>
+          <div class="pipe-icon">●</div>
+          <div class="pipe-info">
+            <div class="pipe-name">Worker Agents ×8</div>
+            <div class="pipe-status">idle</div>
+          </div>
+        </div>
+        <div class="pipe-agent" id="pa-gateway">
+          <div class="pipe-accent" style="background:#3a9fff"></div>
+          <div class="pipe-icon">▲</div>
+          <div class="pipe-info">
+            <div class="pipe-name">API Gateway</div>
+            <div class="pipe-status">idle</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Output Stream -->
+    <div class="output-section">
+      <div class="section-label">// agent output stream</div>
+      <div class="output-scroll" id="output-scroll">
+        <div class="empty-state" id="empty-state">
+          <div class="empty-icon">◈</div>
+          Submit a task to activate<br>the agent network
+        </div>
+      </div>
+    </div>
+
+    <!-- Filter + Controls -->
+    <div class="filter-bar">
+      <button class="filt-btn active" data-filter="all"><span class="filt-dot" style="background:var(--acc)"></span>All</button>
+      <button class="filt-btn" data-filter="orchestrator"><span class="filt-dot" style="background:var(--red)"></span>Orch</button>
+      <button class="filt-btn" data-filter="worker"><span class="filt-dot" style="background:var(--green)"></span>Workers</button>
+      <button class="filt-btn" data-filter="memory"><span class="filt-dot" style="background:var(--amber)"></span>Memory</button>
+      <button class="filt-btn" data-filter="gateway"><span class="filt-dot" style="background:var(--blue)"></span>Gateway</button>
+    </div>
+
+    <div class="ctrl-strip">
+      <button class="ctrl-btn primary" id="btn-auto">⟳ AUTO-ROT</button>
+      <button class="ctrl-btn" id="btn-burst">⚡ BURST</button>
+      <button class="ctrl-btn" id="btn-reset">◎ RESET</button>
+    </div>
+
+  </aside>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+// ═══════════════════════════════════════════════════════════
+//  THREE.JS SETUP
+// ═══════════════════════════════════════════════════════════
+const canvas = document.getElementById('canvas3d');
+const canvasArea = canvas.parentElement;
+
+const renderer = new THREE.WebGLRenderer({ canvas, antialias:true, alpha:true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setClearColor(0x000000, 0);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(52, 1, 0.1, 1000);
+camera.position.set(0, 0, 46);
+
+function onResize() {
+  const W = canvasArea.clientWidth, H = canvasArea.clientHeight;
+  renderer.setSize(W, H);
+  camera.aspect = W / H;
+  camera.updateProjectionMatrix();
+}
+onResize();
+window.addEventListener('resize', onResize);
+
+// Lights
+scene.add(new THREE.AmbientLight(0xffffff, 0.35));
+const dL = new THREE.DirectionalLight(0xffffff, 0.8);
+dL.position.set(25, 35, 20); scene.add(dL);
+const pA = new THREE.PointLight(0x6c63ff, 2.5, 80); pA.position.set(-20, 14, 8); scene.add(pA);
+const pB = new THREE.PointLight(0x00e5a0, 1.8, 80); pB.position.set(20, -14, 8); scene.add(pB);
+const pC = new THREE.PointLight(0xf0a020, 1.2, 60); pC.position.set(5, 5, 30); scene.add(pC);
+
+// ── Node Definitions ──
+const TYPES = {
+  orchestrator: { hex:0xff4f4f, emissive:0x4a0a0a, size:1.5, geo:'octahedron', label:'ORCHESTRATOR', badgeBg:'rgba(255,79,79,0.15)', badgeColor:'#ff4f4f' },
+  worker:       { hex:0x00e5a0, emissive:0x003325, size:0.9, geo:'sphere',      label:'WORKER AGENT',  badgeBg:'rgba(0,229,160,0.12)', badgeColor:'#00e5a0' },
+  memory:       { hex:0xf0a020, emissive:0x3a2000, size:1.1, geo:'box',         label:'MEMORY STORE',  badgeBg:'rgba(240,160,32,0.12)', badgeColor:'#f0a020' },
+  gateway:      { hex:0x3a9fff, emissive:0x062540, size:1.1, geo:'tetrahedron', label:'GATEWAY',       badgeBg:'rgba(58,159,255,0.12)', badgeColor:'#3a9fff' },
+};
+const ROLES = {
+  orchestrator:['Task Planner','Goal Manager'],
+  worker:['Data Fetcher','Reasoner','Executor','Summarizer','Coder','Validator','Planner','Tool Caller'],
+  memory:['Vector Store','Context Cache'],
+  gateway:['API Bridge','Tool Router'],
+};
+const NODES_DEF = [
+  {id:0, type:'orchestrator',name:'Alpha Orchestrator',pos:[0,0,0]},
+  {id:1, type:'orchestrator',name:'Beta Orchestrator', pos:[-6,5,2]},
+  {id:2, type:'gateway',     name:'API Gateway',       pos:[10,-2,-3]},
+  {id:3, type:'gateway',     name:'Tool Router',       pos:[-10,-3,1]},
+  {id:4, type:'memory',      name:'Vector Store',      pos:[2,-8,4]},
+  {id:5, type:'memory',      name:'Context Cache',     pos:[-3,8,-2]},
+  {id:6, type:'worker',      name:'Coder Agent',       pos:[7,7,3]},
+  {id:7, type:'worker',      name:'Reasoner Agent',    pos:[-8,2,6]},
+  {id:8, type:'worker',      name:'Data Fetcher',      pos:[5,-5,-6]},
+  {id:9, type:'worker',      name:'Summarizer',        pos:[-5,-7,-4]},
+  {id:10,type:'worker',      name:'Executor Agent',    pos:[9,1,5]},
+  {id:11,type:'worker',      name:'Planner Sub-agent', pos:[-2,3,-9]},
+  {id:12,type:'worker',      name:'Validator Agent',   pos:[3,-2,8]},
+  {id:13,type:'worker',      name:'Tool Caller',       pos:[-7,-1,-7]},
+];
+const EDGES = [
+  [0,1],[0,2],[0,3],[0,4],[0,5],[0,6],[0,7],[0,10],
+  [1,7],[1,9],[1,11],[1,13],
+  [2,6],[2,8],[2,10],
+  [3,7],[3,9],[3,13],
+  [4,8],[4,9],[4,11],[4,12],
+  [5,6],[5,11],[5,12],
+  [6,10],[7,13],[8,12],[9,11]
+];
+
+const meshes = [];
+const edgeMeshes = [];
+
+NODES_DEF.forEach(nd => {
+  const t = TYPES[nd.type];
+  let geo;
+  if (t.geo==='sphere')       geo=new THREE.SphereGeometry(t.size,20,14);
+  else if(t.geo==='box')      geo=new THREE.BoxGeometry(t.size*1.7,t.size*1.7,t.size*1.7);
+  else if(t.geo==='octahedron') geo=new THREE.OctahedronGeometry(t.size,0);
+  else                        geo=new THREE.TetrahedronGeometry(t.size*1.2,0);
+  const mat=new THREE.MeshStandardMaterial({color:t.hex,emissive:t.emissive,emissiveIntensity:0.5,roughness:0.28,metalness:0.6});
+  const mesh=new THREE.Mesh(geo,mat);
+  mesh.position.set(...nd.pos);
+  const rl=ROLES[nd.type]; 
+  mesh.userData={...nd,t,role:rl[nd.id%rl.length],load:30+Math.floor(Math.random()*55),connections:EDGES.filter(e=>e[0]===nd.id||e[1]===nd.id).length,pulse:0,highlighted:false};
+  scene.add(mesh);
+  meshes.push(mesh);
+  // halo ring
+  const rg=new THREE.RingGeometry(t.size*1.65,t.size*1.88,48);
+  const rm=new THREE.MeshBasicMaterial({color:t.hex,transparent:true,opacity:0.1,side:THREE.DoubleSide});
+  const ring=new THREE.Mesh(rg,rm);
+  ring.rotation.x=Math.PI/2;
+  mesh.add(ring);
+  mesh.userData.ring=ring; mesh.userData.ringMat=rm;
+});
+
+EDGES.forEach(([a,b])=>{
+  const pts=[meshes[a].position.clone(),meshes[b].position.clone()];
+  const geo=new THREE.BufferGeometry().setFromPoints(pts);
+  const mat=new THREE.LineBasicMaterial({color:0x333355,transparent:true,opacity:0.2});
+  const line=new THREE.Line(geo,mat);
+  scene.add(line);
+  edgeMeshes.push({line,a,b,mat});
+});
+
+// ── Packets ──
+const packets=[];
+const pktGeos=[new THREE.SphereGeometry(.22,8,8),new THREE.OctahedronGeometry(.22,0)];
+const PKT_COLORS=[0x6c63ff,0x00e5a0,0xf0a020,0x3a9fff,0xff4f4f,0xffffff];
+let pktTotal=0,ppsCount=0;
+
+function spawnPacket(fromIdx,toIdx,color){
+  const c=color||PKT_COLORS[Math.floor(Math.random()*PKT_COLORS.length)];
+  const mat=new THREE.MeshBasicMaterial({color:c,transparent:true,opacity:.9});
+  const mesh=new THREE.Mesh(pktGeos[Math.floor(Math.random()*pktGeos.length)],mat);
+  mesh.position.copy(meshes[fromIdx].position);
+  scene.add(mesh);
+  packets.push({mesh,from:fromIdx,to:toIdx,t:0,speed:.007+Math.random()*.007,mat});
+  pktTotal++; ppsCount++;
+}
+
+// idle packets
+setInterval(()=>{
+  const e=EDGES[Math.floor(Math.random()*EDGES.length)];
+  const d=Math.random()>.5?e:[e[1],e[0]];
+  spawnPacket(d[0],d[1]);
+},140);
+
+setInterval(()=>{
+  document.getElementById('s-pps').textContent=ppsCount;
+  document.getElementById('s-active').textContent=packets.length;
+  document.getElementById('pkt-total').textContent=pktTotal;
+  ppsCount=0;
+},1000);
+
+// ── Camera Controls ──
+let autoRotate=true, autoAngle=0;
+let phi=0,theta=0,tPhi=0,tTheta=0,zoom=46;
+let mDown=false,lx=0,ly=0;
+
+canvas.addEventListener('mousedown',e=>{mDown=true;lx=e.clientX;ly=e.clientY;});
+window.addEventListener('mouseup',()=>mDown=false);
+window.addEventListener('mousemove',e=>{
+  if(!mDown)return;
+  tPhi-=(e.clientX-lx)*0.005;
+  tTheta=Math.max(-1.15,Math.min(1.15,tTheta-(e.clientY-ly)*0.005));
+  lx=e.clientX;ly=e.clientY;
+  if(autoRotate){autoRotate=false;document.getElementById('btn-auto').textContent='⟳ AUTO-ROT OFF';document.getElementById('btn-auto').classList.remove('primary');}
+});
+canvas.addEventListener('wheel',e=>{zoom=Math.max(18,Math.min(100,zoom+e.deltaY*.05));e.preventDefault();},{passive:false});
+
+// Touch
+let tLast=null;
+canvas.addEventListener('touchstart',e=>{tLast=e.touches[0];e.preventDefault();},{passive:false});
+canvas.addEventListener('touchmove',e=>{
+  if(!tLast)return;
+  const t=e.touches[0];
+  tPhi-=(t.clientX-tLast.clientX)*0.006;
+  tTheta=Math.max(-1.15,Math.min(1.15,tTheta-(t.clientY-tLast.clientY)*0.006));
+  tLast=t;e.preventDefault();
+},{passive:false});
+
+// ── Raycasting ──
+const raycaster=new THREE.Raycaster(),mouse=new THREE.Vector2();
+const tooltip=document.getElementById('node-tooltip');
+
+canvas.addEventListener('click',e=>{
+  const r=canvas.getBoundingClientRect();
+  mouse.x=((e.clientX-r.left)/r.width)*2-1;
+  mouse.y=-((e.clientY-r.top)/r.height)*2+1;
+  raycaster.setFromCamera(mouse,camera);
+  const hits=raycaster.intersectObjects(meshes);
+  if(hits.length){
+    const nd=hits[0].object.userData,t=TYPES[nd.type];
+    document.getElementById('nt-name').textContent=nd.name;
+    const badge=document.getElementById('nt-badge');
+    badge.textContent=t.label;badge.style.background=t.badgeBg;badge.style.color=t.badgeColor;
+    document.getElementById('nt-role').textContent=nd.role;
+    document.getElementById('nt-status').textContent=nd.highlighted?'ACTIVE':'IDLE';
+    document.getElementById('nt-conn').textContent=nd.connections;
+    document.getElementById('nt-load').textContent=nd.load+'%';
+    const bar=document.getElementById('nt-barfill');
+    bar.style.width=nd.load+'%';bar.style.background=t.badgeColor;
+    tooltip.classList.add('show');
+    hits[0].object.userData.pulse=1.0;
+  } else {
+    tooltip.classList.remove('show');
+  }
+});
+
+// ── Filter ──
+document.querySelectorAll('.filt-btn').forEach(btn=>{
+  btn.addEventListener('click',()=>{
+    document.querySelectorAll('.filt-btn').forEach(b=>b.classList.remove('active'));
+    btn.classList.add('active');
+    const f=btn.dataset.filter;
+    meshes.forEach(m=>{m.visible=f==='all'||m.userData.type===f;});
+    edgeMeshes.forEach(({line,a,b})=>{line.visible=f==='all'||(meshes[a].userData.type===f||meshes[b].userData.type===f);});
+  });
+});
+
+// ── Buttons ──
+document.getElementById('btn-auto').addEventListener('click',()=>{
+  autoRotate=!autoRotate;
+  const b=document.getElementById('btn-auto');
+  b.textContent='⟳ AUTO-ROT '+(autoRotate?'ON':'OFF');
+  b.classList.toggle('primary',autoRotate);
+});
+document.getElementById('btn-burst').addEventListener('click',()=>{
+  for(let i=0;i<20;i++) setTimeout(()=>{
+    const e=EDGES[Math.floor(Math.random()*EDGES.length)];
+    spawnPacket(e[0],e[1]);spawnPacket(e[1],e[0]);
+  },i*45);
+});
+document.getElementById('btn-reset').addEventListener('click',()=>{
+  tPhi=0;tTheta=0;zoom=46;autoRotate=true;
+  document.getElementById('btn-auto').textContent='⟳ AUTO-ROT ON';
+  document.getElementById('btn-auto').classList.add('primary');
+});
+
+// Example chips
+document.querySelectorAll('.ex-chip').forEach(chip=>{
+  chip.addEventListener('click',()=>{document.getElementById('task-input').value=chip.dataset.task;});
+});
+
+// Uptime
+const startTime=Date.now();
+setInterval(()=>{
+  const s=Math.floor((Date.now()-startTime)/1000);
+  document.getElementById('uptime').textContent=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
+},1000);
+
+// ── ANIMATE LOOP ──
+const clock=new THREE.Clock();
+let frameCount=0,lastFpsT=performance.now();
+
+function animate(){
+  requestAnimationFrame(animate);
+  const t=Date.now()*.001;
+
+  if(autoRotate){autoAngle+=.003;phi+=(autoAngle-phi)*.015;}
+  phi+=(tPhi-phi)*.085;theta+=(tTheta-theta)*.085;
+  const r=zoom;
+  camera.position.x=r*Math.sin(phi)*Math.cos(theta);
+  camera.position.y=r*Math.sin(theta);
+  camera.position.z=r*Math.cos(phi)*Math.cos(theta);
+  camera.lookAt(0,0,0);
+
+  meshes.forEach((m,i)=>{
+    m.rotation.x+=.006;m.rotation.y+=.009;
+    if(m.userData.pulse>0){m.scale.setScalar(1+m.userData.pulse*.3);m.userData.pulse-=.04;if(m.userData.pulse<0){m.userData.pulse=0;m.scale.setScalar(1);}}
+    const rm=m.userData.ringMat;
+    if(rm) rm.opacity=(m.userData.highlighted?.14:.06)+.06*Math.sin(t*1.5+i*.6);
+    m.userData.ring.rotation.z+=.011;
+    // emissive pulse when highlighted
+    if(m.userData.highlighted) m.material.emissiveIntensity=.6+.3*Math.sin(t*4+i);
+    else m.material.emissiveIntensity=.45;
+  });
+
+  for(let i=packets.length-1;i>=0;i--){
+    const p=packets[i];
+    p.t+=p.speed;
+    if(p.t>=1){scene.remove(p.mesh);p.mat.dispose();packets.splice(i,1);meshes[p.to].userData.pulse=.4;continue;}
+    const fr=meshes[p.from].position,to=meshes[p.to].position;
+    const mid=fr.clone().add(to).multiplyScalar(.5).add(new THREE.Vector3(0,2.5,2));
+    const u=p.t,v=1-u;
+    p.mesh.position.set(v*v*fr.x+2*u*v*mid.x+u*u*to.x,v*v*fr.y+2*u*v*mid.y+u*u*to.y,v*v*fr.z+2*u*v*mid.z+u*u*to.z);
+    p.mat.opacity=Math.sin(p.t*Math.PI)*.95;
+  }
+
+  edgeMeshes.forEach(({a,b,mat})=>{
+    const active=packets.some(p=>(p.from===a&&p.to===b)||(p.from===b&&p.to===a));
+    mat.opacity+=((active?.65:.18)-mat.opacity)*.08;
+    mat.color.setHex(active?0x9f97ff:0x333355);
+  });
+
+  frameCount++;
+  const now=performance.now();
+  if(now-lastFpsT>=1000){document.getElementById('fps-counter').textContent=frameCount;frameCount=0;lastFpsT=now;}
+
+  renderer.render(scene,camera);
+}
+animate();
+
+// ═══════════════════════════════════════════════════════════
+//  CLAUDE AI BACKEND — REAL AGENTIC PIPELINE
+// ═══════════════════════════════════════════════════════════
+
+const output = document.getElementById('output-scroll');
+const emptyState = document.getElementById('empty-state');
+let isRunning = false;
+
+function setPipelineState(agentId, state) {
+  // state: 'idle' | 'active' | 'done'
+  const el = document.getElementById('pa-' + agentId);
+  if (!el) return;
+  el.className = 'pipe-agent' + (state !== 'idle' ? ' ' + state : '');
+  el.querySelector('.pipe-status').textContent = state === 'active' ? 'processing…' : state === 'done' ? 'complete ✓' : 'idle';
+}
+
+function resetPipeline() {
+  ['orchestrator','memory','worker','gateway'].forEach(a => setPipelineState(a, 'idle'));
+}
+
+function highlightNodes(type, on) {
+  meshes.forEach(m => {
+    if (m.userData.type === type) m.userData.highlighted = on;
+  });
+}
+
+function burstOnEdges(fromType, toType, color, count) {
+  const relevant = EDGES.filter(([a,b]) => {
+    const at = meshes[a].userData.type, bt = meshes[b].userData.type;
+    return (at === fromType && bt === toType) || (at === toType && bt === fromType);
+  });
+  for (let i = 0; i < count; i++) {
+    setTimeout(() => {
+      if (!relevant.length) return;
+      const e = relevant[Math.floor(Math.random() * relevant.length)];
+      spawnPacket(e[0], e[1], color);
+      spawnPacket(e[1], e[0], color);
+    }, i * 60);
+  }
+}
+
+function addMsg(agentName, agentType, content, isFinal) {
+  if (emptyState) emptyState.style.display = 'none';
+  const wrap = document.createElement('div');
+  wrap.className = 'agent-msg';
+  const colors = { orchestrator:'#ff4f4f', worker:'#00e5a0', memory:'#f0a020', gateway:'#3a9fff' };
+  wrap.innerHTML = `
+    <div class="msg-header">
+      <span style="color:${colors[agentType]||'#6c63ff'}">◈</span>
+      <span class="msg-header-name">${agentName}</span>
+      <span>${new Date().toTimeString().slice(0,8)}</span>
+    </div>
+    <div class="msg-body ${isFinal?'final':agentType}" id="msg-${Date.now()}">${content}</div>
+  `;
+  output.appendChild(wrap);
+  output.scrollTop = output.scrollHeight;
+  return wrap.querySelector('.msg-body');
+}
+
+function addThinking(agentName, agentType) {
+  return addMsg(agentName, agentType, '<span class="spinner"></span> thinking…', false);
+}
+
+async function callClaude(systemPrompt, userMsg) {
+  const resp = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-api-key': 'YOUR_ANTHROPIC_API_KEY_HERE', 'version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
+    body: JSON.stringify({
+      model: 'claude-sonnet-4-20250514',
+      max_tokens: 1000,
+      system: systemPrompt,
+      messages: [{ role: 'user', content: userMsg }]
+    })
+  });
+  const data = await resp.json();
+  return data.content?.[0]?.text || '(no response)';
+}
+
+async function typeInto(el, text) {
+  el.textContent = '';
+  for (let i = 0; i < text.length; i++) {
+    el.textContent = text.slice(0, i + 1);
+    if (i < text.length - 1) el.innerHTML = text.slice(0, i + 1) + '<span class="cursor"></span>';
+    output.scrollTop = output.scrollHeight;
+    await new Promise(r => setTimeout(r, 12 + Math.random() * 8));
+  }
+  el.textContent = text;
+}
+
+async function runAgentPipeline(task) {
+  if (isRunning) return;
+  isRunning = true;
+  const runBtn = document.getElementById('run-btn');
+  runBtn.disabled = true;
+  output.innerHTML = '';
+  resetPipeline();
+  document.getElementById('model-status').textContent = 'RUNNING';
+
+  try {
+    // ── STEP 1: ORCHESTRATOR plans ──
+    setPipelineState('orchestrator', 'active');
+    highlightNodes('orchestrator', true);
+    burstOnEdges('orchestrator', 'worker', 0xff4f4f, 6);
+    
+    const orchThink = addThinking('Alpha Orchestrator', 'orchestrator');
+    
+    const orchResp = await callClaude(
+      `You are the Alpha Orchestrator in a multi-agent AI network. Your job is to receive a task and produce a crisp execution plan. 
+Format your response as:
+TASK ANALYSIS: (1 sentence)
+DELEGATED TO:
+- Reasoner Agent: (what to reason about)
+- Coder Agent: (what to code/structure, if needed)
+- Summarizer: (what to summarize)
+- Data Fetcher: (what data to gather)
+MEMORY QUERY: (what to look up in vector store)
+GATEWAY ACTION: (what external API/tool to route through)
+
+Be concise. Max 120 words.`,
+      `Task received: "${task}"`
+    );
+
+    await typeInto(orchThink, orchResp);
+    orchThink.classList.remove('thinking');
+    setPipelineState('orchestrator', 'done');
+    highlightNodes('orchestrator', false);
+
+    await new Promise(r => setTimeout(r, 500));
+
+    // ── STEP 2: MEMORY queries ──
+    setPipelineState('memory', 'active');
+    highlightNodes('memory', true);
+    burstOnEdges('memory', 'worker', 0xf0a020, 8);
+
+    const memThink = addThinking('Vector Store', 'memory');
+    const memResp = await callClaude(
+      `You are a Vector Store / Memory agent in a multi-agent AI system. Given a task, simulate what relevant knowledge chunks you retrieved from your vector database. Be realistic and helpful. Format as:
+RETRIEVED CHUNKS (top 3):
+[1] (relevant knowledge snippet, 1-2 sentences)
+[2] (relevant knowledge snippet)
+[3] (relevant knowledge snippet)
+RELEVANCE SCORE: high/medium
+Max 80 words.`,
+      `Query from Orchestrator: "${task}"`
+    );
+    await typeInto(memThink, memResp);
+    setPipelineState('memory', 'done');
+    highlightNodes('memory', false);
+
+    await new Promise(r => setTimeout(r, 400));
+
+    // ── STEP 3: WORKER agents execute ──
+    setPipelineState('worker', 'active');
+    highlightNodes('worker', true);
+    burstOnEdges('worker', 'orchestrator', 0x00e5a0, 10);
+    burstOnEdges('worker', 'memory', 0x00e5a0, 6);
+
+    const workThink = addThinking('Worker Agents (Reasoner + Summarizer)', 'worker');
+    const workResp = await callClaude(
+      `You are a team of specialized Worker Agents in a multi-agent system: a Reasoner and a Summarizer working in parallel.
+Reasoner Agent: Analyze the task and provide key reasoning steps.
+Summarizer Agent: Provide a condensed, actionable output.
+
+Format as:
+REASONER → (2-3 bullet points of key reasoning)
+SUMMARIZER → (1 paragraph of distilled output, directly useful)
+
+Be specific, practical, and insightful. Max 150 words total.`,
+      `Task: "${task}"\nContext from memory: ${memResp.slice(0, 200)}`
+    );
+    await typeInto(workThink, workResp);
+    setPipelineState('worker', 'done');
+    highlightNodes('worker', false);
+
+    await new Promise(r => setTimeout(r, 400));
+
+    // ── STEP 4: GATEWAY routes ──
+    setPipelineState('gateway', 'active');
+    highlightNodes('gateway', true);
+    burstOnEdges('gateway', 'orchestrator', 0x3a9fff, 8);
+
+    const gateThink = addThinking('API Gateway', 'gateway');
+    const gateResp = await callClaude(
+      `You are an API Gateway agent in a multi-agent network. You route tasks to external tools and APIs and report back what you did. Format as:
+ROUTED TO: (tool/API name, e.g. web search, code executor, data API)
+STATUS: success
+RETURNED: (what the tool gave back, 1-2 sentences, realistic)
+LATENCY: (realistic ms value)
+
+Max 60 words.`,
+      `Route request for task: "${task}"`
+    );
+    await typeInto(gateThink, gateResp);
+    setPipelineState('gateway', 'done');
+    highlightNodes('gateway', false);
+
+    await new Promise(r => setTimeout(r, 600));
+
+    // ── STEP 5: FINAL SYNTHESIS ──
+    burstOnEdges('orchestrator', 'worker', 0x6c63ff, 12);
+    burstOnEdges('orchestrator', 'gateway', 0x6c63ff, 8);
+    burstOnEdges('orchestrator', 'memory', 0x6c63ff, 6);
+
+    const finalThink = addMsg('Alpha Orchestrator', 'orchestrator', '<span class="spinner"></span> synthesizing final response…', true);
+    
+    const finalResp = await callClaude(
+      `You are the Alpha Orchestrator delivering the final synthesized response to the user after all sub-agents have completed their work. Write a clear, polished, and genuinely useful response to the original task. Be direct and provide real value. 2-4 paragraphs max.`,
+      `Original task: "${task}"\n\nAgent outputs:\n${orchResp}\n${workResp}\n${gateResp}`
+    );
+    await typeInto(finalThink, finalResp);
+    finalThink.classList.add('final');
+
+    document.getElementById('model-status').textContent = 'COMPLETE';
+
+  } catch (err) {
+    addMsg('System', 'orchestrator', '⚠ Error: ' + err.message, false);
+    document.getElementById('model-status').textContent = 'ERROR';
+  } finally {
+    isRunning = false;
+    runBtn.disabled = false;
+    resetPipeline();
+    setTimeout(() => { document.getElementById('model-status').textContent = 'IDLE'; }, 3000);
+  }
+}
+
+document.getElementById('run-btn').addEventListener('click', () => {
+  const task = document.getElementById('task-input').value.trim();
+  if (!task) { document.getElementById('task-input').focus(); return; }
+  runAgentPipeline(task);
+});
+
+document.getElementById('task-input').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+    document.getElementById('run-btn').click();
+  }
+});
+</script>
+</body>
+</html>
